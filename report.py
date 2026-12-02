@@ -51,6 +51,31 @@ def _is_archived(data: dict[str, Any]) -> bool:
     return created is not None and datetime.now(timezone.utc) - created >= ARCHIVE_AFTER
 
 
+def live_call_queries(db: Any) -> list[Any]:
+    """Firestore queries that together return every LIVE report (not older than ARCHIVE_AFTER).
+    The dispatch queue listens to these instead of the whole ActiveCalls collection, so the
+    history is never read or billed. Ended reports may still be delivered; the queue filters
+    them out afterwards with _is_archived / _has_ended."""
+    try:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+    except Exception:  # older SDK: positional form
+        FieldFilter = None
+
+    col = db.collection("ActiveCalls")
+    cutoff = datetime.now(timezone.utc) - ARCHIVE_AFTER
+
+    def where(query: Any, field: str, op: str, value: Any) -> Any:
+        if FieldFilter is not None:
+            return query.where(filter=FieldFilter(field, op, value))
+        return query.where(field, op, value)
+
+    # One query per timestamp field, because a report may carry `timestamp` or `createdAt`.
+    return [
+        where(col, "timestamp", ">=", cutoff),
+        where(col, "createdAt", ">=", cutoff),
+    ]
+
+
 def _report_station_id(data: dict[str, Any]) -> str:
     """The station a report was routed to (same precedence the payloads use)."""
     assigned = data.get("assignedStation") or {}
@@ -871,27 +896,3 @@ def update_report(
         from dispatch_queue import run_dispatch_pass  # imported here: dispatch_queue imports this module
         background_tasks.add_task(run_dispatch_pass)
     return {"updated": True, "reportId": report_id}
-
-
-    def live_call_queries(db: Any) -> list[Any]:
-    """Firestore queries that together return every LIVE report (not ended, not older than
-    ARCHIVE_AFTER). The dispatch queue listens to these instead of the whole ActiveCalls
-    collection, so history is never read or billed."""
-    try:
-        from google.cloud.firestore_v1.base_query import FieldFilter
-    except Exception:  # older SDK: positional form
-        FieldFilter = None
-
-    col = db.collection("ActiveCalls")
-    cutoff = datetime.now(timezone.utc) - ARCHIVE_AFTER
-
-    def where(query, field, op, value):
-        if FieldFilter is not None:
-            return query.where(filter=FieldFilter(field, op, value))
-        return query.where(field, op, value)
-
-    # One query per timestamp field, because reports may carry `timestamp` or `createdAt`.
-    return [
-        where(col, "timestamp", ">=", cutoff),
-        where(col, "createdAt", ">=", cutoff),
-    ]
