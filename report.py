@@ -871,3 +871,27 @@ def update_report(
         from dispatch_queue import run_dispatch_pass  # imported here: dispatch_queue imports this module
         background_tasks.add_task(run_dispatch_pass)
     return {"updated": True, "reportId": report_id}
+
+
+    def live_call_queries(db: Any) -> list[Any]:
+    """Firestore queries that together return every LIVE report (not ended, not older than
+    ARCHIVE_AFTER). The dispatch queue listens to these instead of the whole ActiveCalls
+    collection, so history is never read or billed."""
+    try:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+    except Exception:  # older SDK: positional form
+        FieldFilter = None
+
+    col = db.collection("ActiveCalls")
+    cutoff = datetime.now(timezone.utc) - ARCHIVE_AFTER
+
+    def where(query, field, op, value):
+        if FieldFilter is not None:
+            return query.where(filter=FieldFilter(field, op, value))
+        return query.where(field, op, value)
+
+    # One query per timestamp field, because reports may carry `timestamp` or `createdAt`.
+    return [
+        where(col, "timestamp", ">=", cutoff),
+        where(col, "createdAt", ">=", cutoff),
+    ]
