@@ -85,7 +85,7 @@ async def no_store_api_responses(request: Request, call_next):
     return response
 
 
-ALLOWED_ORIGINS = ["https://livealert.tech","https://www.livealert.tech",]
+ALLOWED_ORIGINS = ["https://livealert.tech","https://www.livealert.tech",'https://livealert.tech']
 
 # Uncomment while developing locally:
 #ALLOWED_ORIGINS = ["http://localhost:5500", "http://127.0.0.1:5500"]
